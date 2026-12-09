@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Aether Wing — First-Person 3D Flappy Bird</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #140d1c;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .font-display {
+      font-family: 'Cinzel', serif;
+    }
+
+    .glass-panel {
+      background: rgba(19, 14, 30, 0.55);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 226, 175, 0.22);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .glass-pill {
+      background: rgba(18, 13, 28, 0.48);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 224, 170, 0.2);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #f6d365 0%, #fda085 100%);
+      color: #1e1326;
+      box-shadow: 0 8px 25px rgba(253, 160, 133, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.65);
+      transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-gold:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 12px 30px rgba(253, 160, 133, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.85);
+      filter: brightness(1.05);
+    }
+
+    .btn-gold:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    /* Speed-line vignette overlay */
+    #speed-lines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(circle at center, transparent 58%, rgba(255, 224, 168, 0.12) 88%, rgba(255, 190, 120, 0.24) 100%);
+      opacity: 0;
+      transition: opacity 0.18s ease-out;
+    }
+
+    /* Damage red flash */
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      background: radial-gradient(circle at center, rgba(255, 245, 220, 0.85), rgba(255, 90, 60, 0.65));
+      opacity: 0;
+      transition: opacity 0.35s ease-out;
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    .animate-float {
+      animation: floatSlow 3.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Three.js WebGL Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Subtle Flight Speed Vignette -->
+  <div id="speed-lines"></div>
+
+  <!-- Crash Flash Overlay -->
+  <div id="flash-overlay"></div>
+
+  <!-- Top Bar Controls & Score HUD -->
+  <div class="fixed top-0 left-0 right-0 z-10 flex items-center justify-between p-4 sm:p-6 pointer-events-none">
+    <!-- Best Score Badge -->
+    <div class="glass-pill rounded-2xl px-4 py-2 flex items-center gap-2.5 text-amber-100">
+      <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+      </svg>
+      <span class="text-xs uppercase tracking-widest text-amber-200/75 font-semibold">Best</span>
+      <span id="hud-best" class="text-base sm:text-lg font-bold text-white tabular-nums">0</span>
+    </div>
+
+    <!-- Center Live Score (Visible during gameplay) -->
+    <div id="hud-score-wrap" class="opacity-0 transition-opacity duration-300 flex flex-col items-center">
+      <div id="hud-score" class="font-display text-5xl sm:text-6xl font-extrabold text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)] tracking-tight tabular-nums">
+        0
+      </div>
+      <div id="hud-streak" class="text-[11px] uppercase tracking-[0.25em] text-amber-200/90 font-semibold mt-0.5 opacity-0 transition-opacity">
+        +1 Aether Ring
+      </div>
+    </div>
+
+    <!-- Audio Mute Toggle -->
+    <button id="btn-mute" type="button" aria-label="Toggle Sound" class="pointer-events-auto glass-pill hover:bg-white/15 active:scale-95 transition rounded-2xl p-3 text-amber-100 cursor-pointer">
+      <!-- Sound On Icon -->
+      <svg id="icon-sound-on" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+      <!-- Sound Off Icon -->
+      <svg id="icon-sound-off" class="w-5 h-5 hidden text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <line x1="23" y1="9" x2="17" y2="15"></line>
+        <line x1="17" y1="9" x2="23" y2="15"></line>
+      </svg>
+    </button>
+  </div>
+
+  <!-- First-Person Depth & Altitude Alignment HUD (Right-Center Reticle Guide) -->
+  <div id="fpv-altimeter" class="fixed right-4 sm:right-8 top-1/2 -translate-y-1/2 z-10 pointer-events-none opacity-0 transition-opacity duration-300 flex items-center gap-2">
+    <!-- Relative Target Gap Bracket -->
+    <div class="relative w-3 h-44 sm:h-56 rounded-full glass-pill overflow-visible flex items-center justify-center">
+      <!-- Safe Gap Zone Highlight -->
+      <div id="hud-gap-zone" class="absolute left-0 right-0 bg-emerald-400/35 border-y border-emerald-300/80 rounded-sm transition-all duration-75" style="top: 35%; height: 30%;"></div>
+      <!-- Player Altitude Marker -->
+      <div id="hud-player-dot" class="absolute -left-2 w-7 h-1.5 rounded-full bg-amber-300 shadow-[0_0_10px_#fcd34d] transition-all duration-75" style="top: 50%;"></div>
+    </div>
+  </div>
+
+  <!-- Subtle Center Horizon Reticle -->
+  <div id="fpv-crosshair" class="fixed inset-0 z-10 pointer-events-none flex items-center justify-center opacity-0 transition-opacity duration-300">
+    <div class="w-6 h-6 rounded-full border border-amber-200/30 flex items-center justify-center">
+      <div class="w-1 h-1 rounded-full bg-amber-200/70"></div>
+    </div>
+  </div>
+
+  <!-- START SCREEN OVERLAY -->
+  <div id="screen-start" class="fixed inset-0 z-20 flex flex-col items-center justify-center p-5 text-center pointer-events-auto">
+    <div class="glass-panel rounded-3xl p-7 sm:p-10 max-w-md w-full animate-float">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold tracking-widest uppercase mb-4">
+        <span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+        First-Person Flight
+      </div>
+      <h1 class="font-display text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-b from-white via-amber-100 to-amber-300 tracking-wide drop-shadow">
+        AETHER WING
+      </h1>
+      <p class="text-amber-100/80 text-sm sm:text-base mt-3 leading-relaxed">
+        Soar through sunlit sky-ruins in first-person. Thread the glowing emerald rings between ancient monoliths.
+      </p>
+
+      <div class="mt-7">
+        <button id="btn-start" type="button" class="btn-gold w-full py-4 px-8 rounded-2xl font-bold text-base sm:text-lg tracking-wide uppercase cursor-pointer">
+          Take Flight
+        </button>
+      </div>
+
+      <div class="mt-5 flex items-center justify-center gap-4 text-xs text-amber-200/70 font-medium">
+        <span class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">Click / Tap</span>
+        <span>or</span>
+        <span class="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">Space / ↑</span>
+        <span>to Flap</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER OVERLAY -->
+  <div id="screen-gameover" class="fixed inset-0 z-20 hidden flex-col items-center justify-center p-5 text-center pointer-events-auto">
+    <div class="glass-panel rounded-3xl p-7 sm:p-9 max-w-md w-full transform transition-all">
+      <div class="text-xs uppercase tracking-[0.25em] text-rose-300 font-bold mb-1">Flight Ended</div>
+      <h2 class="font-display text-3xl sm:text-4xl font-extrabold text-white">Shattered Wing</h2>
+
+      <!-- Medal & Score Card -->
+      <div class="mt-6 grid grid-cols-3 gap-3 items-center bg-black/25 rounded-2xl p-4 border border-white/10">
+        <!-- Medal -->
+        <div class="flex flex-col items-center justify-center border-r border-white/10 pr-2">
+          <div id="medal-badge" class="w-14 h-14 rounded-full flex items-center justify-center shadow-lg border-2 border-white/30 bg-gradient-to-br from-amber-600 to-amber-900">
+            <svg class="w-7 h-7 text-white drop-shadow" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/>
+            </svg>
+          </div>
+          <span id="medal-name" class="text-[11px] font-bold uppercase tracking-wider text-amber-200 mt-1.5">Fledgling</span>
+        </div>
+
+        <!-- Score -->
+        <div class="flex flex-col items-center">
+          <span class="text-[11px] uppercase tracking-widest text-amber-100/60 font-semibold">Score</span>
+          <span id="final-score" class="font-display text-3xl sm:text-4xl font-extrabold text-white mt-0.5 tabular-nums">0</span>
+        </div>
+
+        <!-- Best -->
+        <div class="flex flex-col items-center border-l border-white/10 pl-2">
+          <span class="text-[11px] uppercase tracking-widest text-amber-100/60 font-semibold">Best</span>
+          <span id="final-best" class="font-display text-3xl sm:text-4xl font-extrabold text-amber-300 mt-0.5 tabular-nums">0</span>
+          <span id="new-best-tag" class="hidden text-[10px] font-bold uppercase tracking-wider text-emerald-300 mt-0.5">New Record!</span>
+        </div>
+      </div>
+
+      <div class="mt-6">
+        <button id="btn-restart" type="button" class="btn-gold w-full py-4 px-8 rounded-2xl font-bold text-base sm:text-lg tracking-wide uppercase cursor-pointer">
+          Fly Again
+        </button>
+      </div>
+      <p class="text-xs text-amber-100/60 mt-3.5">Press <span class="text-amber-200 font-semibold">Space</span> or <span class="text-amber-200 font-semibold">Tap</span> to relaunch</p>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * AETHER WING — First-Person 3D Flappy Bird
+     * Architecture:
+     * 1. Procedural Sound Engine (Web Audio API): wing whooshes, harmonic gate chimes, wind ambience, shatter crash.
+     * 2. 3D World & Shaders (Three.js): golden-hour sky dome, sun halo, drifting volumetric-style clouds,
+     *    floating islands, shimmering cloud-sea floor, ambient pollen particles.
+     * 3. Ornate Pipe Gates: fluted stone-and-gold monolith pillars (top & bottom) with glowing emerald
+     *    energy rings & light shafts inside the gap for clear 3D spatial depth perception.
+     * 4. First-Person Bird Rig: peripheral golden-feathered wings & beak tip attached to camera that
+     *    dynamically flap, bank, and pitch with vertical velocity.
+     */
+
+    (function () {
+      'use strict';
+
+      // Friendly startup fallback for missing CDN / WebGL support.
+      function showStartupError(message) {
+        const panel = document.createElement('div');
+        panel.setAttribute('role', 'alert');
+        panel.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:28px;background:#140d1c;color:#fff1d0;font:16px/1.6 system-ui,sans-serif;text-align:center;';
+        panel.innerHTML = '<div style="max-width:520px"><h1 style="font:700 28px Georgia,serif;color:#f6d365;margin:0 0 12px">Aether Wing could not start</h1><p style="margin:0">' + message + '</p><p style="opacity:.7;font-size:13px;margin-top:18px">Try a current browser with hardware acceleration enabled, then reload the page.</p></div>';
+        document.body.appendChild(panel);
+      }
+
+      if (!window.THREE) {
+        showStartupError('The 3D engine could not be loaded. Check your internet connection or allow the Three.js CDN, then reload.');
+        return;
+      }
+
+      // ==========================================
+      // 1. PROCEDURAL WEB AUDIO ENGINE
+      // ==========================================
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+          this.windGain = null;
+          this.initialized = false;
+        }
+
+        init() {
+          if (this.initialized) return;
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+            this.initialized = true;
+            this.startAmbientWind();
+          } catch (e) {
+            console.warn('Web Audio API unavailable:', e);
+          }
+        }
+
+        resume() {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        }
+
+        setMuted(mute) {
+          this.muted = mute;
+          if (this.windGain && this.ctx) {
+            this.windGain.gain.setTargetAtTime(mute ? 0 : 0.045, this.ctx.currentTime, 0.1);
+          }
+        }
+
+        startAmbientWind() {
+          if (!this.ctx) return;
+          const bufferSize = this.ctx.sampleRate * 2;
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          let lastOut = 0;
+          for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            data[i] = (lastOut + 0.02 * white) / 1.02;
+            lastOut = data[i];
+            data[i] *= 2.5;
+          }
+
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+          noise.loop = true;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 320;
+          filter.Q.value = 1.8;
+
+          this.windGain = this.ctx.createGain();
+          this.windGain.gain.value = this.muted ? 0 : 0.045;
+
+          noise.connect(filter);
+          filter.connect(this.windGain);
+          this.windGain.connect(this.ctx.destination);
+          noise.start();
+        }
+
+        playFlap() {
+          if (this.muted || !this.ctx) return;
+          this.resume();
+          const now = this.ctx.currentTime;
+
+          // Filtered noise burst for feather whoosh
+          const dur = 0.18;
+          const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+          }
+
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(180, now);
+          filter.frequency.exponentialRampToValueAtTime(520, now + dur * 0.6);
+          filter.frequency.exponentialRampToValueAtTime(220, now + dur);
+          filter.Q.value = 1.4;
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.01, now);
+          gain.gain.linearRampToValueAtTime(0.26, now + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          noise.start(now);
+
+          // Subtle low-end lift thump
+          const osc = this.ctx.createOscillator();
+          const oscGain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(110, now);
+          osc.frequency.exponentialRampToValueAtTime(210, now + 0.11);
+          oscGain.gain.setValueAtTime(0.09, now);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          osc.connect(oscGain);
+          oscGain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.13);
+        }
+
+        playScore(streak = 1) {
+          if (this.muted || !this.ctx) return;
+          this.resume();
+          const now = this.ctx.currentTime;
+          // Pentatonic pitch climb with streak
+          const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+          const baseFreq = scale[(streak - 1) % scale.length];
+          const freqs = [baseFreq, baseFreq * 1.25, baseFreq * 1.5];
+
+          freqs.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            const start = now + idx * 0.045;
+            osc.frequency.setValueAtTime(f, start);
+            osc.frequency.exponentialRampToValueAtTime(f * 1.015, start + 0.35);
+
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.linearRampToValueAtTime(0.14 / (idx + 1), start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.42);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.45);
+          });
+        }
+
+        playCrash() {
+          if (this.muted || !this.ctx) return;
+          this.resume();
+          const now = this.ctx.currentTime;
+
+          // Heavy impact sub-boom
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(140, now);
+          osc.frequency.exponentialRampToValueAtTime(32, now + 0.45);
+
+          gain.gain.setValueAtTime(0.35, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.5);
+
+          // Crystalline shatter noise
+          const dur = 0.35;
+          const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
+          }
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 900;
+
+          const nGain = this.ctx.createGain();
+          nGain.gain.setValueAtTime(0.28, now);
+          nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+          noise.connect(hp);
+          hp.connect(nGain);
+          nGain.connect(this.ctx.destination);
+          noise.start(now);
+        }
+      }
+
+      const sound = new SoundEngine();
+
+      // ==========================================
+      // 2. GAME CONSTANTS & STATE
+      // ==========================================
+      const CONFIG = {
+        GRAVITY: -33.0,
+        FLAP_IMPULSE: 12.6,
+        TERMINAL_VEL: -22.0,
+        FORWARD_SPEED: 23.0,
+        PIPE_SPACING: 34.0,
+        PIPE_RADIUS: 2.35,
+        GAP_HEIGHT: 7.4,
+        PLAYER_RADIUS: 0.72,
+        FLOOR_Y: -12.0,
+        CEILING_Y: 16.5,
+        BASE_FOV: 72,
+        MAX_FOV: 82
+      };
+
+      function readBestScore() {
+        try {
+          const stored = Number.parseInt(window.localStorage.getItem('aether_wing_best') || '0', 10);
+          return Number.isFinite(stored) && stored >= 0 ? stored : 0;
+        } catch (error) {
+          console.warn('Best score storage is unavailable:', error);
+          return 0;
+        }
+      }
+
+      function saveBestScore(score) {
+        try {
+          window.localStorage.setItem('aether_wing_best', String(score));
+        } catch (error) {
+          // The game remains playable when storage is blocked or full.
+          console.warn('Could not save best score:', error);
+        }
+      }
+
+      const STATE = {
+        mode: 'START', // 'START' | 'PLAYING' | 'GAMEOVER'
+        score: 0,
+        bestScore: readBestScore(),
+        playerY: 2.0,
+        velocityY: 0,
+        distanceZ: 0,
+        wingFlapAnim: 0,
+        cameraShake: 0,
+        hitStopTimer: 0,
+        lastTime: 0,
+        elapsed: 0
+      };
+
+      // ==========================================
+      // 3. UI ELEMENT REFERENCES
+      // ==========================================
+      const canvas = document.getElementById('game-canvas');
+      const speedLinesEl = document.getElementById('speed-lines');
+      const flashOverlayEl = document.getElementById('flash-overlay');
+
+      const hudBestEl = document.getElementById('hud-best');
+      const hudScoreWrap = document.getElementById('hud-score-wrap');
+      const hudScoreEl = document.getElementById('hud-score');
+      const hudStreakEl = document.getElementById('hud-streak');
+
+      const fpvAltimeter = document.getElementById('fpv-altimeter');
+      const fpvCrosshair = document.getElementById('fpv-crosshair');
+      const hudGapZone = document.getElementById('hud-gap-zone');
+      const hudPlayerDot = document.getElementById('hud-player-dot');
+
+      const screenStart = document.getElementById('screen-start');
+      const screenGameOver = document.getElementById('screen-gameover');
+      const btnStart = document.getElementById('btn-start');
+      const btnRestart = document.getElementById('btn-restart');
+      const btnMute = document.getElementById('btn-mute');
+      const iconSoundOn = document.getElementById('icon-sound-on');
+      const iconSoundOff = document.getElementById('icon-sound-off');
+
+      const finalScoreEl = document.getElementById('final-score');
+      const finalBestEl = document.getElementById('final-best');
+      const newBestTagEl = document.getElementById('new-best-tag');
+      const medalBadgeEl = document.getElementById('medal-badge');
+      const medalNameEl = document.getElementById('medal-name');
+
+      hudBestEl.textContent = STATE.bestScore;
+
+      // ==========================================
+      // 4. THREE.JS SCENE, LIGHTING & SKY SHADER
+      // ==========================================
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+      } catch (error) {
+        console.error('WebGL initialization failed:', error);
+        showStartupError('This browser or device could not create a WebGL graphics context. Enable hardware acceleration or try another browser/device.');
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const scene = new THREE.Scene();
+      // Warm golden-amber atmospheric fog
+      const fogColor = new THREE.Color(0xf49d6e);
+      scene.fog = new THREE.FogExp2(fogColor, 0.0082);
+
+      const camera = new THREE.PerspectiveCamera(
+        CONFIG.BASE_FOV,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        240
+      );
+      camera.position.set(0, STATE.playerY, 0);
+      scene.add(camera);
+
+      // --- Sky Dome with Custom Golden-Hour Gradient Shader ---
+      const skyGeo = new THREE.SphereGeometry(200, 32, 24);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          topColor: { value: new THREE.Color(0x1f2354) },
+          midColor: { value: new THREE.Color(0xb84c65) },
+          horizonColor: { value: new THREE.Color(0xffb56b) },
+          bottomColor: { value: new THREE.Color(0x3a254d) }
+        },
+        vertexShader: `
+          varying vec3 vWorldPosition;
+          void main() {
+            vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vWorldPosition = worldPosition.xyz;
+            gl_Position = projectionMatrix * viewMatrix * worldPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 midColor;
+          uniform vec3 horizonColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPosition;
+          void main() {
+            float h = normalize(vWorldPosition).y;
+            vec3 col = horizonColor;
+            if (h > 0.0) {
+              float t1 = smoothstep(0.0, 0.28, h);
+              float t2 = smoothstep(0.22, 0.85, h);
+              col = mix(horizonColor, midColor, t1);
+              col = mix(col, topColor, t2);
+            } else {
+              float tb = smoothstep(0.0, -0.45, h);
+              col = mix(horizonColor, bottomColor, tb);
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      const skyDome = new THREE.Mesh(skyGeo, skyMat);
+      scene.add(skyDome);
+
+      // --- Glowing Sunset Sun Disc & Halo ---
+      const sunGroup = new THREE.Group();
+      const sunCore = new THREE.Mesh(
+        new THREE.CircleGeometry(18, 32),
+        new THREE.MeshBasicMaterial({ color: 0xfff5d6, fog: false })
+      );
+      const sunHalo = new THREE.Mesh(
+        new THREE.CircleGeometry(36, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0xffaa55,
+          transparent: true,
+          opacity: 0.28,
+          fog: false
+        })
+      );
+      sunHalo.position.z = -0.2;
+      sunGroup.add(sunCore, sunHalo);
+      sunGroup.position.set(16, 22, -165);
+      scene.add(sunGroup);
+
+      // --- Three-Point & Hemisphere Atmospheric Lighting ---
+      const hemiLight = new THREE.HemisphereLight(0xffdfc2, 0x353047, 1.25);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xffdfb0, 1.65);
+      sunLight.position.set(28, 45, -35);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 1536;
+      sunLight.shadow.mapSize.height = 1536;
+      sunLight.shadow.bias = -0.00018;
+      sunLight.shadow.normalBias = 0.025;
+      sunLight.shadow.radius = 3;
+      sunLight.shadow.camera.near = 1;
+      sunLight.shadow.camera.far = 140;
+      const d = 35;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      scene.add(sunLight);
+      scene.add(sunLight.target);
+
+      const rimLight = new THREE.DirectionalLight(0x70e1f5, 0.55);
+      rimLight.position.set(-20, -10, 15);
+      scene.add(rimLight);
+
+      // ==========================================
+      // 5. FIRST-PERSON BIRD RIG (PERIPHERAL WINGS & BEAK)
+      // ==========================================
+      const birdRig = new THREE.Group();
+      camera.add(birdRig);
+
+      // Subtle golden beak tip at bottom-center peripheral view
+      const beakGeo = new THREE.ConeGeometry(0.11, 0.34, 6);
+      beakGeo.rotateX(-Math.PI / 2);
+      const beakMat = new THREE.MeshStandardMaterial({
+        color: 0xffb703,
+        roughness: 0.35,
+        metalness: 0.25
+      });
+      const beakMesh = new THREE.Mesh(beakGeo, beakMat);
+      beakMesh.position.set(0, -0.44, -0.78);
+      beakMesh.rotation.x = 0.14;
+      birdRig.add(beakMesh);
+
+      // Peripheral stylized wings (Left & Right)
+      function createWing(side) {
+        // side: -1 for left, +1 for right
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.58, -0.42, -0.68);
+
+        const featherMat = new THREE.MeshStandardMaterial({
+          color: 0xfff1d0,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.18,
+          roughness: 0.45,
+          metalness: 0.15
+        });
+        const tipMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          emissive: 0xb45309,
+          emissiveIntensity: 0.25,
+          roughness: 0.3,
+          metalness: 0.45
+        });
+
+        // Create 3 layered primary feathers per wing
+        for (let i = 0; i < 3; i++) {
+          const w = 0.48 - i * 0.06;
+          const h = 0.03;
+          const d = 0.22 - i * 0.02;
+          const geo = new THREE.BoxGeometry(w, h, d);
+          const mesh = new THREE.Mesh(geo, i === 0 ? tipMat : featherMat);
+          mesh.position.set(side * (w * 0.45), -i * 0.015, i * 0.09);
+          mesh.rotation.y = side * (-0.25 - i * 0.14);
+          pivot.add(mesh);
+        }
+        return pivot;
+      }
+
+      const leftWing = createWing(-1);
+      const rightWing = createWing(1);
+      birdRig.add(leftWing, rightWing);
+
+      // ==========================================
+      // 6. SHIMMERING CLOUD SEA, FLOATING ISLANDS & PARTICLES
+      // ==========================================
+      // Reflective / luminous cloud-sea floor plane
+      const seaGeo = new THREE.PlaneGeometry(360, 360, 32, 32);
+      seaGeo.rotateX(-Math.PI / 2);
+      const seaMat = new THREE.MeshStandardMaterial({
+        color: 0x3f2b56,
+        emissive: 0x5c2d5e,
+        emissiveIntensity: 0.35,
+        roughness: 0.65,
+        metalness: 0.2
+      });
+      const cloudSea = new THREE.Mesh(seaGeo, seaMat);
+      cloudSea.position.y = CONFIG.FLOOR_Y - 0.5;
+      scene.add(cloudSea);
+
+      // Subtle glowing grid/runes along the cloud floor for speed sensation
+      const floorGrid = new THREE.GridHelper(320, 48, 0xffbe76, 0x83507d);
+      floorGrid.position.y = CONFIG.FLOOR_Y - 0.45;
+      floorGrid.material.transparent = true;
+      floorGrid.material.opacity = 0.22;
+      scene.add(floorGrid);
+
+      // Floating Scenery (Clouds & Distant Floating Islands)
+      const sceneryGroup = new THREE.Group();
+      scene.add(sceneryGroup);
+      const sceneryItems = [];
+
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffe8d6,
+        emissive: 0x9b6650,
+        emissiveIntensity: 0.07,
+        roughness: 1.0,
+        flatShading: false
+      });
+
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0x625a68,
+        roughness: 0.96,
+        flatShading: false
+      });
+
+      const lushTopMat = new THREE.MeshStandardMaterial({
+        color: 0x397c63,
+        roughness: 0.98,
+        metalness: 0.0,
+        flatShading: false
+      });
+
+      function spawnSceneryCluster(zPos) {
+        const isIsland = Math.random() > 0.48;
+        const side = Math.random() > 0.5 ? 1 : -1;
+        const xOffset = side * (16 + Math.random() * 44);
+        const yOffset = isIsland
+          ? -6 + Math.random() * 18
+          : -8 + Math.random() * 26;
+
+        const container = new THREE.Group();
+        container.position.set(xOffset, yOffset, zPos);
+
+        if (isIsland) {
+          // Inverted cone rocky island + emerald grass cap
+          const radius = 3.2 + Math.random() * 4.5;
+          const height = 5.5 + Math.random() * 7.0;
+          const rockGeo = new THREE.IcosahedronGeometry(radius, 1);
+          rockGeo.scale(1, height / (radius * 2), 1);
+          rockGeo.rotateX(Math.PI);
+          const rock = new THREE.Mesh(rockGeo, rockMat);
+          rock.position.y = -height * 0.5;
+
+          const capGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.02, 0.9, 6);
+          const cap = new THREE.Mesh(capGeo, lushTopMat);
+          cap.position.y = 0.3;
+
+          container.add(rock, cap);
+        } else {
+          // Stylized low-poly puff cloud
+          const puffs = 3 + Math.floor(Math.random() * 3);
+          for (let i = 0; i < puffs; i++) {
+            const r = 2.0 + Math.random() * 2.4;
+            const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), cloudMat);
+            puff.position.set(
+              (i - puffs / 2) * 2.4,
+              (Math.random() - 0.5) * 1.1,
+              (Math.random() - 0.5) * 1.8
+            );
+            puff.scale.set(1.3, 0.75, 1.0);
+            container.add(puff);
+          }
+        }
+
+        sceneryGroup.add(container);
+        sceneryItems.push({
+          mesh: container,
+          bobSpeed: 0.6 + Math.random() * 0.8,
+          bobPhase: Math.random() * Math.PI * 2,
+          baseY: yOffset
+        });
+      }
+
+      for (let i = 0; i < 36; i++) {
+        spawnSceneryCluster(-15 - i * 6.5);
+      }
+
+      // Floating Golden Aether Pollen / Dust Particles
+      const particleCount = 260;
+      const particleGeo = new THREE.BufferGeometry();
+      const particlePositions = new Float32Array(particleCount * 3);
+      for (let i = 0; i < particleCount; i++) {
+        particlePositions[i * 3] = (Math.random() - 0.5) * 32;
+        particlePositions[i * 3 + 1] = CONFIG.FLOOR_Y + Math.random() * (CONFIG.CEILING_Y - CONFIG.FLOOR_Y + 6);
+        particlePositions[i * 3 + 2] = -Math.random() * 140;
+      }
+      particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+      const particleMat = new THREE.PointsMaterial({
+        color: 0xffe8a3,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.75
+      });
+      const dustSystem = new THREE.Points(particleGeo, particleMat);
+      scene.add(dustSystem);
+
+      // ==========================================
+      // 7. ORNATE PIPE GATES WITH GLOWING ENERGY RINGS
+      // ==========================================
+      const pipeGroup = new THREE.Group();
+      scene.add(pipeGroup);
+      const pipes = [];
+
+      // Subtle procedural mineral grain adds believable surface relief without external assets.
+      function makeGrainTexture(base, contrast = 34) {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const image = ctx.createImageData(size, size);
+        for (let i = 0; i < image.data.length; i += 4) {
+          const n = 128 + (Math.random() - 0.5) * contrast;
+          image.data[i] = image.data[i + 1] = image.data[i + 2] = n;
+          image.data[i + 3] = 255;
+        }
+        ctx.putImageData(image, 0, 0);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(3, 3);
+        texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+        texture.encoding = THREE.LinearEncoding;
+        return texture;
+      }
+      const stoneGrain = makeGrainTexture(128, 48);
+      const rockGrain = makeGrainTexture(128, 58);
+      // Apply the rock texture after creation (the scenery materials are declared earlier).
+      rockMat.map = rockGrain;
+      rockMat.bumpMap = rockGrain;
+      rockMat.bumpScale = 0.12;
+      rockMat.needsUpdate = true;
+
+      // Shared materials for ornate stone-and-gold monoliths
+      const pillarStoneMat = new THREE.MeshStandardMaterial({
+        color: 0x777b8b,
+        map: stoneGrain,
+        bumpMap: stoneGrain,
+        bumpScale: 0.075,
+        roughness: 0.88,
+        metalness: 0.08
+      });
+
+      const pillarGoldMat = new THREE.MeshStandardMaterial({
+        color: 0xf4b942,
+        emissive: 0x996515,
+        emissiveIntensity: 0.25,
+        roughness: 0.28,
+        metalness: 0.78
+      });
+
+      const energyRingMat = new THREE.MeshStandardMaterial({
+        color: 0x34d399,
+        emissive: 0x10b981,
+        emissiveIntensity: 1.4,
+        roughness: 0.2,
+        metalness: 0.1
+      });
+
+      const lightShaftMat = new THREE.MeshBasicMaterial({
+        color: 0x6ee7b7,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+
+      function buildPillarColumn(height, isTop) {
+        const col = new THREE.Group();
+        const r = CONFIG.PIPE_RADIUS;
+
+        // Main fluted stone shaft
+        const shaftGeo = new THREE.CylinderGeometry(r * 0.92, r * 0.96, height, 16);
+        const shaft = new THREE.Mesh(shaftGeo, pillarStoneMat);
+        shaft.castShadow = true;
+        shaft.receiveShadow = true;
+        col.add(shaft);
+
+        // Ornate gold capital / lip near the gap opening
+        const lipY = isTop ? -height / 2 + 0.55 : height / 2 - 0.55;
+        const rimGeo = new THREE.CylinderGeometry(r * 1.14, r * 1.14, 1.1, 16);
+        const rim = new THREE.Mesh(rimGeo, pillarGoldMat);
+        rim.position.y = lipY;
+        rim.castShadow = true;
+        col.add(rim);
+
+        // Secondary decorative ring band
+        const bandGeo = new THREE.TorusGeometry(r * 0.98, 0.14, 8, 24);
+        bandGeo.rotateX(Math.PI / 2);
+        const band = new THREE.Mesh(bandGeo, pillarGoldMat);
+        band.position.y = isTop ? lipY + 2.2 : lipY - 2.2;
+        col.add(band);
+
+        return col;
+      }
+
+      function createGate(zPos) {
+        const gate = new THREE.Group();
+        gate.position.z = zPos;
+
+        // Randomize vertical gap center within comfortable flying range
+        const minGapY = CONFIG.FLOOR_Y + CONFIG.GAP_HEIGHT * 0.5 + 2.2;
+        const maxGapY = CONFIG.CEILING_Y - CONFIG.GAP_HEIGHT * 0.5 - 2.2;
+        const gapY = minGapY + Math.random() * (maxGapY - minGapY);
+
+        const totalSpan = 42;
+        const topBottomEdge = gapY + CONFIG.GAP_HEIGHT * 0.5;
+        const bottomTopEdge = gapY - CONFIG.GAP_HEIGHT * 0.5;
+
+        // Top Pillar
+        const topPillar = buildPillarColumn(totalSpan, true);
+        topPillar.position.y = topBottomEdge + totalSpan * 0.5;
+        gate.add(topPillar);
+
+        // Bottom Pillar
+        const bottomPillar = buildPillarColumn(totalSpan, false);
+        bottomPillar.position.y = bottomTopEdge - totalSpan * 0.5;
+        gate.add(bottomPillar);
+
+        // Glowing Emerald Target Portal Ring inside the Gap (Crucial 3D depth cue!)
+        const portalRingGeo = new THREE.TorusGeometry(CONFIG.GAP_HEIGHT * 0.44, 0.15, 12, 36);
+        const portalRing = new THREE.Mesh(portalRingGeo, energyRingMat.clone());
+        portalRing.position.y = gapY;
+        gate.add(portalRing);
+
+        // Translucent Energy Veil inside the ring
+        const veilGeo = new THREE.CircleGeometry(CONFIG.GAP_HEIGHT * 0.42, 32);
+        const veil = new THREE.Mesh(veilGeo, lightShaftMat.clone());
+        veil.position.y = gapY;
+        gate.add(veil);
+
+        pipeGroup.add(gate);
+        return {
+          group: gate,
+          z: zPos,
+          gapY,
+          passed: false,
+          portalRing,
+          veil
+        };
+      }
+
+      function disposeGateResources(pipe) {
+        if (!pipe || !pipe.group) return;
+
+        // Every gate owns its geometries. Pillar materials are shared, while
+        // the portal/veil materials are cloned per gate and must be disposed.
+        pipe.group.traverse((object) => {
+          if (object.geometry) object.geometry.dispose();
+        });
+        if (pipe.portalRing && pipe.portalRing.material) pipe.portalRing.material.dispose();
+        if (pipe.veil && pipe.veil.material) pipe.veil.material.dispose();
+      }
+
+      function resetPipes() {
+        for (const pipe of pipes) {
+          disposeGateResources(pipe);
+          pipeGroup.remove(pipe.group);
+        }
+        pipes.length = 0;
+        for (let i = 0; i < 6; i++) {
+          const z = -42 - i * CONFIG.PIPE_SPACING;
+          pipes.push(createGate(z));
+        }
+      }
+
+      resetPipes();
+
+      // ==========================================
+      // 8. GAMEPLAY ACTIONS & STATE TRANSITIONS
+      // ==========================================
+      function updateBestScore(newScore) {
+        if (newScore > STATE.bestScore) {
+          STATE.bestScore = newScore;
+          saveBestScore(STATE.bestScore);
+          hudBestEl.textContent = STATE.bestScore;
+          return true;
+        }
+        return false;
+      }
+
+      function getMedalInfo(score) {
+        if (score >= 40) {
+          return {
+            name: 'Platinum',
+            classes: 'from-cyan-200 via-white to-indigo-300 border-white'
+          };
+        }
+        if (score >= 25) {
+          return {
+            name: 'Gold',
+            classes: 'from-yellow-300 via-amber-400 to-amber-600 border-yellow-100'
+          };
+        }
+        if (score >= 10) {
+          return {
+            name: 'Silver',
+            classes: 'from-slate-200 via-slate-300 to-slate-500 border-white'
+          };
+        }
+        if (score >= 3) {
+          return {
+            name: 'Bronze',
+            classes: 'from-amber-600 via-orange-700 to-amber-900 border-amber-300'
+          };
+        }
+        return {
+          name: 'Fledgling',
+          classes: 'from-stone-600 to-stone-800 border-stone-400'
+        };
+      }
+
+      function startGame() {
+        sound.init();
+        sound.resume();
+
+        STATE.mode = 'PLAYING';
+        STATE.score = 0;
+        STATE.playerY = 2.2;
+        STATE.velocityY = CONFIG.FLAP_IMPULSE * 0.72;
+        STATE.distanceZ = 0;
+        STATE.cameraShake = 0;
+        STATE.hitStopTimer = 0;
+
+        hudScoreEl.textContent = '0';
+        hudScoreWrap.classList.remove('opacity-0');
+        fpvAltimeter.classList.remove('opacity-0');
+        fpvCrosshair.classList.remove('opacity-0');
+
+        screenStart.classList.add('hidden');
+        screenGameOver.classList.add('hidden');
+        screenGameOver.classList.remove('flex');
+
+        resetPipes();
+        triggerFlap();
+      }
+
+      function triggerFlap() {
+        if (STATE.mode !== 'PLAYING') return;
+        STATE.velocityY = CONFIG.FLAP_IMPULSE;
+        STATE.wingFlapAnim = 1.0;
+        sound.playFlap();
+      }
+
+      function triggerGameOver() {
+        if (STATE.mode === 'GAMEOVER') return;
+        STATE.mode = 'GAMEOVER';
+        STATE.cameraShake = 1.0;
+        STATE.hitStopTimer = 0.08;
+        sound.playCrash();
+
+        // Screen flash
+        flashOverlayEl.style.opacity = '0.85';
+        setTimeout(() => {
+          flashOverlayEl.style.opacity = '0';
+        }, 90);
+
+        speedLinesEl.style.opacity = '0';
+        hudScoreWrap.classList.add('opacity-0');
+        fpvAltimeter.classList.add('opacity-0');
+        fpvCrosshair.classList.add('opacity-0');
+
+        const isNewBest = updateBestScore(STATE.score);
+        finalScoreEl.textContent = STATE.score;
+        finalBestEl.textContent = STATE.bestScore;
+
+        if (isNewBest && STATE.score > 0) {
+          newBestTagEl.classList.remove('hidden');
+        } else {
+          newBestTagEl.classList.add('hidden');
+        }
+
+        const medal = getMedalInfo(STATE.score);
+        medalNameEl.textContent = medal.name;
+        medalBadgeEl.className = `w-14 h-14 rounded-full flex items-center justify-center shadow-lg border-2 bg-gradient-to-br ${medal.classes}`;
+
+        setTimeout(() => {
+          screenGameOver.classList.remove('hidden');
+          screenGameOver.classList.add('flex');
+        }, 320);
+      }
+
+      // ==========================================
+      // 9. INPUT LISTENERS (MOUSE, TOUCH, KEYBOARD)
+      // ==========================================
+      btnStart.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startGame();
+      });
+
+      btnRestart.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startGame();
+      });
+
+      btnMute.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.init();
+        const nextMute = !sound.muted;
+        sound.setMuted(nextMute);
+        iconSoundOn.classList.toggle('hidden', nextMute);
+        iconSoundOff.classList.toggle('hidden', !nextMute);
+      });
+
+      function handleFlightAction(e) {
+        if (e.target && e.target.closest('button')) return;
+        if (STATE.mode === 'PLAYING') {
+          triggerFlap();
+        }
+      }
+
+      window.addEventListener('pointerdown', handleFlightAction);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+          e.preventDefault();
+          if (STATE.mode === 'START') {
+            startGame();
+          } else if (STATE.mode === 'PLAYING') {
+            if (!e.repeat) triggerFlap();
+          } else if (STATE.mode === 'GAMEOVER') {
+            // Brief cooldown before keyboard restart so accidental double-taps don't skip score
+            if (!screenGameOver.classList.contains('hidden')) {
+              startGame();
+            }
+          }
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ==========================================
+      // 10. COLLISION & HUD ALTIMETER UPDATE
+      // ==========================================
+      function checkCollisionsAndScoring(nextGate) {
+        // Floor & Ceiling bounds
+        if (STATE.playerY - CONFIG.PLAYER_RADIUS <= CONFIG.FLOOR_Y) {
+          STATE.playerY = CONFIG.FLOOR_Y + CONFIG.PLAYER_RADIUS;
+          triggerGameOver();
+          return;
+        }
+        if (STATE.playerY + CONFIG.PLAYER_RADIUS >= CONFIG.CEILING_Y) {
+          STATE.playerY = CONFIG.CEILING_Y - CONFIG.PLAYER_RADIUS;
+          STATE.velocityY = Math.min(0, STATE.velocityY);
+        }
+
+        // Check nearby pipes
+        for (let i = 0; i < pipes.length; i++) {
+          const p = pipes[i];
+
+          // Score trigger when passing gate center plane (z = 0)
+          if (!p.passed && p.z >= 0) {
+            p.passed = true;
+            STATE.score += 1;
+            hudScoreEl.textContent = STATE.score;
+            updateBestScore(STATE.score);
+            sound.playScore(STATE.score);
+
+            // Pulse portal ring golden on pass
+            p.portalRing.material.color.setHex(0xfde047);
+            p.portalRing.material.emissive.setHex(0xf59e0b);
+            p.veil.material.opacity = 0.0;
+
+            // Flash streak badge
+            hudStreakEl.classList.remove('opacity-0');
+            clearTimeout(hudStreakEl._timer);
+            hudStreakEl._timer = setTimeout(() => {
+              hudStreakEl.classList.add('opacity-0');
+            }, 650);
+          }
+
+          // Cylindrical collision check along Z axis
+          const zDist = Math.abs(p.z);
+          if (zDist < CONFIG.PIPE_RADIUS + CONFIG.PLAYER_RADIUS * 0.75) {
+            const halfGap = CONFIG.GAP_HEIGHT * 0.5;
+            const safeTop = p.gapY + halfGap - CONFIG.PLAYER_RADIUS * 0.85;
+            const safeBottom = p.gapY - halfGap + CONFIG.PLAYER_RADIUS * 0.85;
+
+            if (STATE.playerY > safeTop || STATE.playerY < safeBottom) {
+              triggerGameOver();
+              return;
+            }
+          }
+        }
+
+        // Update First-Person Altimeter HUD relative to the upcoming gate
+        if (nextGate) {
+          const totalRange = CONFIG.CEILING_Y - CONFIG.FLOOR_Y;
+          const playerNorm = 1 - (STATE.playerY - CONFIG.FLOOR_Y) / totalRange;
+          const gapTopNorm = 1 - (nextGate.gapY + CONFIG.GAP_HEIGHT * 0.5 - CONFIG.FLOOR_Y) / totalRange;
+          const gapHeightNorm = CONFIG.GAP_HEIGHT / totalRange;
+
+          hudPlayerDot.style.top = `${Math.max(4, Math.min(96, playerNorm * 100))}%`;
+          hudGapZone.style.top = `${Math.max(0, gapTopNorm * 100)}%`;
+          hudGapZone.style.height = `${gapHeightNorm * 100}%`;
+        }
+      }
+
+      // ==========================================
+      // 11. MAIN ANIMATION & RENDER LOOP
+      // ==========================================
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        if (!STATE.lastTime) STATE.lastTime = now;
+        const rawDt = (now - STATE.lastTime) / 1000;
+        STATE.lastTime = now;
+        const dt = Math.min(rawDt, 0.05); // Clamp delta time for tab-switch safety
+
+        // Hit-stop freeze frame on impact
+        if (STATE.hitStopTimer > 0) {
+          STATE.hitStopTimer -= dt;
+          renderer.render(scene, camera);
+          return;
+        }
+
+        STATE.elapsed += dt;
+
+        // Forward movement speed
+        const forwardSpeed =
+          STATE.mode === 'PLAYING'
+            ? CONFIG.FORWARD_SPEED + Math.min(STATE.score * 0.16, 7.5)
+            : STATE.mode === 'START'
+              ? 12.0
+              : 0;
+
+        STATE.distanceZ += forwardSpeed * dt;
+
+        // Update Player Vertical Physics
+        if (STATE.mode === 'START') {
+          // Gentle scenic autopilot glide
+          STATE.playerY = 2.5 + Math.sin(STATE.elapsed * 2.1) * 1.4;
+          STATE.velocityY = Math.cos(STATE.elapsed * 2.1) * 2.8;
+        } else if (STATE.mode === 'PLAYING') {
+          STATE.velocityY = Math.max(
+            CONFIG.TERMINAL_VEL,
+            STATE.velocityY + CONFIG.GRAVITY * dt
+          );
+          STATE.playerY += STATE.velocityY * dt;
+        } else if (STATE.mode === 'GAMEOVER') {
+          // Tumbling fall to the cloud floor after crash
+          if (STATE.playerY > CONFIG.FLOOR_Y + CONFIG.PLAYER_RADIUS) {
+            STATE.velocityY = Math.max(CONFIG.TERMINAL_VEL, STATE.velocityY + CONFIG.GRAVITY * dt);
+            STATE.playerY = Math.max(CONFIG.FLOOR_Y + CONFIG.PLAYER_RADIUS, STATE.playerY + STATE.velocityY * dt);
+          }
+        }
+
+        // Camera Position & Tactile First-Person Pitch/Roll
+        // A damped camera follows the bird instead of snapping to every physics tick.
+        const cameraFollow = 1 - Math.exp(-dt * 13);
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, STATE.playerY, cameraFollow);
+
+        const targetPitch = THREE.MathUtils.clamp(STATE.velocityY * 0.018, -0.30, 0.27);
+        const idleRoll = Math.sin(STATE.elapsed * 1.15) * 0.012;
+        const crashRoll = STATE.mode === 'GAMEOVER' ? 0.22 : 0;
+
+        camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, targetPitch, 1 - Math.exp(-dt * 7));
+        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, idleRoll + crashRoll, 1 - Math.exp(-dt * 4.5));
+
+        // Small, deterministic impact shake only; no per-frame random camera jumps.
+        if (STATE.cameraShake > 0) {
+          const shakeAmt = STATE.cameraShake * 0.075;
+          const shakeWave = Math.sin(STATE.elapsed * 42);
+          camera.position.x = shakeWave * shakeAmt;
+          camera.position.y += Math.cos(STATE.elapsed * 35) * shakeAmt * 0.35;
+          STATE.cameraShake = Math.max(0, STATE.cameraShake - dt * 4.2);
+        } else {
+          camera.position.x = THREE.MathUtils.lerp(camera.position.x, 0, 1 - Math.exp(-dt * 10));
+        }
+
+        // Dynamic FOV & Speed Vignette
+        const speedRatio = THREE.MathUtils.clamp(Math.abs(STATE.velocityY) / 18, 0, 1);
+        const targetFov = STATE.mode === 'PLAYING'
+          ? CONFIG.BASE_FOV + speedRatio * (CONFIG.MAX_FOV - CONFIG.BASE_FOV)
+          : CONFIG.BASE_FOV;
+        camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4.5));
+        camera.updateProjectionMatrix();
+
+        if (STATE.mode === 'PLAYING') {
+          speedLinesEl.style.opacity = String(0.2 + speedRatio * 0.75);
+        }
+
+        // Peripheral Wing Flap Animation
+        if (STATE.wingFlapAnim > 0) {
+          STATE.wingFlapAnim = Math.max(0, STATE.wingFlapAnim - dt * 3.8);
+        }
+        const flapWave = STATE.wingFlapAnim > 0
+          ? Math.sin((1 - STATE.wingFlapAnim) * Math.PI * 2) * 0.65
+          : Math.sin(STATE.elapsed * 4.5) * 0.08;
+
+        leftWing.rotation.z = 0.25 + flapWave;
+        rightWing.rotation.z = -0.25 - flapWave;
+
+        // Scroll Floor Grid & Keep Sky Dome Centered
+        floorGrid.position.z = (STATE.distanceZ % 6.66);
+        skyDome.position.copy(camera.position);
+        sunGroup.position.set(16, 22 + camera.position.y * 0.35, -165);
+
+        // Scroll & Recycle Scenery (Floating Islands & Clouds)
+        for (let i = 0; i < sceneryItems.length; i++) {
+          const item = sceneryItems[i];
+          item.mesh.position.z += forwardSpeed * dt;
+          item.mesh.position.y =
+            item.baseY + Math.sin(STATE.elapsed * item.bobSpeed + item.bobPhase) * 0.6;
+
+          if (item.mesh.position.z > 24) {
+            item.mesh.position.z -= 235;
+          }
+        }
+
+        // Scroll & Recycle Golden Pollen Dust
+        const posAttr = dustSystem.geometry.attributes.position;
+        for (let i = 0; i < particleCount; i++) {
+          let pz = posAttr.getZ(i) + forwardSpeed * 1.15 * dt;
+          if (pz > 5) {
+            pz = -140 - Math.random() * 20;
+          }
+          posAttr.setZ(i, pz);
+        }
+        posAttr.needsUpdate = true;
+
+        // Scroll & Recycle Pipe Gates
+        let nextGate = null;
+        if (STATE.mode === 'PLAYING' || STATE.mode === 'GAMEOVER') {
+          let furthestZ = 0;
+          for (let i = 0; i < pipes.length; i++) {
+            if (pipes[i].z < furthestZ) furthestZ = pipes[i].z;
+          }
+
+          for (let i = 0; i < pipes.length; i++) {
+            const p = pipes[i];
+            p.z += forwardSpeed * dt;
+            p.group.position.z = p.z;
+
+            // Gentle rotation on the glowing portal ring
+            p.portalRing.rotation.z = STATE.elapsed * 1.6 + i;
+
+            // Recycle gate behind camera
+            if (p.z > 14) {
+              const newZ = furthestZ - CONFIG.PIPE_SPACING;
+              furthestZ = newZ;
+              disposeGateResources(p);
+              pipeGroup.remove(p.group);
+              pipes[i] = createGate(newZ);
+            }
+
+            // Identify closest upcoming gate ahead of player
+            if (!pipes[i].passed && pipes[i].z <= 0) {
+              if (!nextGate || pipes[i].z > nextGate.z) {
+                nextGate = pipes[i];
+              }
+            }
+          }
+        }
+
+        if (STATE.mode === 'PLAYING') {
+          checkCollisionsAndScoring(nextGate);
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.onload = function () {
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
