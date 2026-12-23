@@ -142,7 +142,7 @@
     </div>
 
     <!-- Audio Mute Toggle -->
-    <button id="btn-mute" type="button" aria-label="Toggle Sound" class="pointer-events-auto glass-pill hover:bg-white/15 active:scale-95 transition rounded-2xl p-3 text-amber-100 cursor-pointer">
+    <button id="btn-mute" type="button" aria-label="Turn sound off" aria-pressed="false" class="pointer-events-auto glass-pill hover:bg-white/15 active:scale-95 transition rounded-2xl p-3 text-amber-100 cursor-pointer">
       <!-- Sound On Icon -->
       <svg id="icon-sound-on" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -291,6 +291,10 @@
           if (this.initialized) return;
           try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) {
+              console.warn('Web Audio API is not supported in this browser.');
+              return;
+            }
             this.ctx = new AudioCtx();
             this.initialized = true;
             this.startAmbientWind();
@@ -301,7 +305,9 @@
 
         resume() {
           if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume();
+            this.ctx.resume().catch((error) => {
+              console.warn('Audio context could not be resumed:', error);
+            });
           }
         }
 
@@ -466,6 +472,7 @@
       }
 
       const sound = new SoundEngine();
+      let gameOverTimer = null;
 
       // ==========================================
       // 2. GAME CONSTANTS & STATE
@@ -1075,6 +1082,10 @@
       }
 
       function startGame() {
+        if (gameOverTimer !== null) {
+          clearTimeout(gameOverTimer);
+          gameOverTimer = null;
+        }
         sound.init();
         sound.resume();
 
@@ -1085,6 +1096,8 @@
         STATE.distanceZ = 0;
         STATE.cameraShake = 0;
         STATE.hitStopTimer = 0;
+        camera.position.x = 0;
+        camera.rotation.set(0, 0, 0);
 
         hudScoreEl.textContent = '0';
         hudScoreWrap.classList.remove('opacity-0');
@@ -1138,9 +1151,12 @@
         medalNameEl.textContent = medal.name;
         medalBadgeEl.className = `w-14 h-14 rounded-full flex items-center justify-center shadow-lg border-2 bg-gradient-to-br ${medal.classes}`;
 
-        setTimeout(() => {
+        if (gameOverTimer !== null) clearTimeout(gameOverTimer);
+        gameOverTimer = setTimeout(() => {
+          if (STATE.mode !== 'GAMEOVER') return;
           screenGameOver.classList.remove('hidden');
           screenGameOver.classList.add('flex');
+          gameOverTimer = null;
         }, 320);
       }
 
@@ -1164,12 +1180,18 @@
         sound.setMuted(nextMute);
         iconSoundOn.classList.toggle('hidden', nextMute);
         iconSoundOff.classList.toggle('hidden', !nextMute);
+        btnMute.setAttribute('aria-pressed', String(nextMute));
+        btnMute.setAttribute('aria-label', nextMute ? 'Turn sound on' : 'Turn sound off');
       });
 
       function handleFlightAction(e) {
-        if (e.target && e.target.closest('button')) return;
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+
         if (STATE.mode === 'PLAYING') {
           triggerFlap();
+        } else if (STATE.mode === 'GAMEOVER') {
+          // The game-over screen explicitly tells touch users to tap to relaunch.
+          startGame();
         }
       }
 
@@ -1191,10 +1213,18 @@
         }
       });
 
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
+      function handleResize() {
+        camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
         camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
         renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', handleResize);
+      document.addEventListener('visibilitychange', () => {
+        // Avoid a large physics step when the browser tab becomes visible again.
+        STATE.lastTime = 0;
       });
 
       // ==========================================
@@ -1216,8 +1246,10 @@
         for (let i = 0; i < pipes.length; i++) {
           const p = pipes[i];
 
-          // Score trigger when passing gate center plane (z = 0)
-          if (!p.passed && p.z >= 0) {
+          // Award a point only after the gate has fully cleared the player's
+          // collision radius. This prevents scoring on the same frame as a hit.
+          const clearDistance = CONFIG.PIPE_RADIUS + CONFIG.PLAYER_RADIUS * 0.75;
+          if (!p.passed && p.z > clearDistance) {
             p.passed = true;
             STATE.score += 1;
             hudScoreEl.textContent = STATE.score;
